@@ -15,13 +15,15 @@ from serial.tools import list_ports
 import romi_config as cfg
 
 # Set this to Romi's current VCP
-SERIAL_PORT = "COM8"
+SERIAL_PORT = "COM3"
 BAUDRATE = 115200
 SERIAL_TIMEOUT = 0.25
 PROMPT_TIMEOUT = 10.0
 FIRST_RESPONSE_TIMEOUT = 30.0
 BETWEEN_LINES_TIMEOUT = 5.0
 VERBOSE_SERIAL = False
+MODE = "straight"
+RECORD_MOTOR = 'left' 
 OUTPUT_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "results")
 
 # Example starting trials, not a certified stability range. Manually verify the
@@ -31,10 +33,8 @@ OUTPUT_DIRECTORY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "res
 # motor, command, K_P, K_I, K_FF, setpoint [rad/s].
 # Zero I/FF preserves your P baseline. Enter manually verified loaded gains here.
 TESTS = (
-    ("left", "l", 0.004 * cfg.COUNTS_PER_RADIAN, 0.0, 0.0,
-     400.0 * cfg.RADIANS_PER_COUNT),
-    ("right", "r", 0.004 * cfg.COUNTS_PER_RADIAN, 0.0, 0.0,
-     400.0 * cfg.RADIANS_PER_COUNT),
+    ("left", "l", 0.916732, 0.0, 0.0, 1.745329),
+    ("right", "r", 0.916732, 0.0, 0.0, 1.745329),
 )
 
 LINE_ENDING = "\r\n"
@@ -435,9 +435,20 @@ def main():
                         filename_number_label(ki), filename_number_label(kff),
                         filename_number_label(setpoint)))
                     data_filename, plot_filename = name + ".csv", name + ".png"
-                    save_csv(data_filename, description, headers, columns)
-                    save_plot(plot_filename, metadata, columns)
-                    print("Saved {} samples to {}".format(len(columns[0]), data_filename))
+
+                    if RECORD_MOTOR == 'left':
+                        selected_indices = (0, 3, 5, 7) # time, left setpoint, velocity, voltage
+                    elif RECORD_MOTOR == 'right':
+                        selected_indices = (0, 4, 6, 8)  # time, right setpoint, velocity, voltage
+                    else:
+                        raise ValueError("RECORD_MOTOR must be 'left' or 'right'")
+                    
+                    selected_headers = tuple(headers[i] for i in selected_indices)
+                    selected_columns = tuple(columns[i] for i in selected_indices)
+
+                    save_csv(data_filename, description, selected_headers, selected_columns)
+                    save_plot(plot_filename, metadata, selected_columns)
+                    print("Saved {} samples to {}".format(len(selected_columns[0]), data_filename))
                     print("Saved plot to " + plot_filename)
                 
                 # Outside the test loop, before the serial port closes.

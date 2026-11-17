@@ -1,6 +1,6 @@
 """Lab 0x06 application. Copy to Romi as main.py; run PC scripts on the computer.
 
-Startup: motors off -> calibration/reuse/motor-only -> scheduler.
+Startup: motors off -> calibration/motor-only -> scheduler.
 Right encoder: TIM2 CH1 PA15, CH2 PB3 (moved away from ADC PA0/PA1).
 Left encoder: TIM1 CH1 PA8, CH2 PA9.
 Right motor: TIM3 CH1 PB4, direction PB10, sleep PC8.
@@ -39,7 +39,7 @@ gc.collect()
 from linesensor import LineSensor
 
 gc.collect()
-from romi_config import Settings, COUNTS_PER_RADIAN, RADIANS_PER_COUNT
+from romi_config import Settings
 
 gc.collect()
 from array import array
@@ -64,9 +64,9 @@ class ExitFlag:
 
 class Gains:
     def __init__(self):
-        self.K_P = Value(0.001 * COUNTS_PER_RADIAN)
-        self.K_I = Value(0.01 * COUNTS_PER_RADIAN)
-        self.K_FF = Value(0.002 * COUNTS_PER_RADIAN)
+        self.K_P = Value(0.229183)
+        self.K_I = Value(2.291831)
+        self.K_FF = Value(0.458366)
 
 class MotorData:
     def __init__(self, capacity):
@@ -127,9 +127,9 @@ class LineRun:
         self.voltage = [0.0, 0.0]
         self.updated_us = 0
         self.fault = ""
-        self.straight_speed = 400.0 * RADIANS_PER_COUNT
-        self.base = Value(1000.0 * RADIANS_PER_COUNT)
-        self.gain = Value(30.0 * RADIANS_PER_COUNT)
+        self.straight_speed = 1.745329
+        self.base = Value(4.363323)
+        self.gain = Value(0.130900)
         self.duration = Value(duration)
 
 

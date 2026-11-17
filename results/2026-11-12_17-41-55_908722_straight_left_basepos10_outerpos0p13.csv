@@ -1,0 +1,97 @@
+# BEGIN TEST
+# preparation_min_ms: 300
+# voltage_max_V: 6
+# centroid_convention: positive left, zero centered; nan undefined
+# ui_priority: 0
+# feedforward_model: K_FF * wheel_setpoint
+# ui_period_ms: 0
+# rest_samples_required: 10
+# voltage_min_V: -6
+# log_period_ms: 100
+# base_rad_per_s: 10.0
+# motor_period_ms: 10
+# left_K_P: 0.15
+# adc_method: read_timed_multi
+# correction_limit_rad_per_s: 4.4
+# actual_duration_ms: 5011.291
+# wheel_max_rad_per_s: 20
+# calibration_file: line_calibration.json
+# right_K_I: 3.0
+# right_K_FF: 0.2
+# encoder_counts_per_revolution: 1440
+# expected_samples: 45
+# loop_type: straight
+# velocity_unit: rad/s
+# adc_timer: 6
+# outer_gain_rad_per_s_per_mm: 0.13
+# adc_hz: 5000
+# motor_priority: 2
+# left_K_I: 3.0
+# kp_kff_unit: V/(rad/s)
+# line_priority: 1
+# adc_pins: ['C5', 'C0', 'A6', 'C4', 'B1', 'C3', 'A0', 'A7', 'C2', 'C1', 'B0', 'A4', 'A1']
+# adc_samples_per_channel: 10
+# emitters: both_full_brightness
+# positions_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+# adc_max_read_us: 0
+# right_K_P: 0.15
+# duration_s: 5.0
+# telemetry_timing: latest motor snapshots, not simultaneous ADC samples
+# wheel_min_rad_per_s: 0
+# rest_velocity_limit_rad_per_s: 0.22
+# min_span_ADC: 10.0
+# channels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+# control_structure: outer P / inner PI-FF
+# line_stale_ms: 100
+# left_K_FF: 0.2
+# battery_voltage_V: 9.0
+# ki_unit: V/rad
+# line_period_ms: 20
+# status: complete
+# END HEADER
+time_ms,left_setpoint_rad_per_s,left_velocity_rad_per_s,left_voltage_V
+0.103,10,0,0
+101.06,10,7.40487536,4.060992
+201.444,10,8.985427,4.346445
+311.394,10,10.35872,4.3541284
+421.011,10,10.051635,4.360759
+534.243,10,9.787226,4.361397
+641.057,10,9.915571,4.3072032
+741.515,10,9.984721,4.2727976
+861.88,10,9.224785,4.3620568
+981.761,10,9.893137,4.2812224
+1093.083,10,10.199976,4.240784
+1201.544,10,9.899769,4.2766732
+1331.479,10,9.227223,4.338704
+1441.164,10,10.051635,4.1905004
+1554.147,10,9.769298,4.213078
+1661.326,10,10.132535,4.186451
+1761.75,10,10.426642,4.1303416
+1882.152,10,10.383371,4.126631
+2002.031,10,10.079753,4.165382
+2113.353,10,9.066646,4.309816
+2221.842,10,9.897898,4.189885
+2351.777,10,10.380626,4.157255
+2461.491,10,10.050582,4.1960892
+2574.492,10,10.348116,4.1324368
+2681.564,10,10.101259,4.154603
+2782.001,10,10.13689,4.150565
+2901.787,10,10.372401,4.125917
+3001.973,10,9.967614,4.205392
+3131.803,10,10.3888648,4.1258736
+3241.591,10,10.036921,4.170633
+3366.411,10,10.199976,4.1502532
+3482.035,10,9.785064,4.2350084
+3601.863,10,10.377883,4.1968736
+3721.656,10,10.395321,4.1972568
+3841.618,10,10.372401,4.1905328
+3941.776,10,9.9638192,4.256647
+4071.616,10,10.386117,4.1903316
+4181.398,10,10.03902,4.2734548
+4306.209,10,10.199976,4.2531196
+4421.824,10,10.191823,4.2635008
+4541.909,10,10.386117,4.2274048
+4661.426,10,10.398553,4.2202576
+4781.328,10,10.375141,4.2379876
+4881.431,10,10.377993,4.2537968
+4981.878,10,10.318366,4.250658

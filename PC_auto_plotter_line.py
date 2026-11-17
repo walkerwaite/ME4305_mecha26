@@ -12,13 +12,13 @@ from serial import Serial, SerialException
 import PC_auto_plotter_CL as pc
 import romi_config as cfg
 
-SERIAL_PORT = 'COM8'
-MODE = 'line'               # 'straight' is an equal-speed, outer-loop-off test.
-BASE_SPEED = 1000.0 * cfg.RADIANS_PER_COUNT  # Tune after verifying under load.
-OUTER_K_P = 30.0 * cfg.RADIANS_PER_COUNT     # (rad/s)/mm; starting value.
+SERIAL_PORT = 'COM3'
+MODE = 'straight'               # 'straight' is an equal-speed, outer-loop-off test.
+RECORD_MOTOR = 'left'
+BASE_SPEED = 10  # Tune after verifying under load [rad/s]
+OUTER_K_P = 0.13 # (rad/s)/mm; starting value.
 DURATION_S = 5.0           # finite experiment; maximum is firmware setting (60 s).
-LEFT_GAINS = (0.001 * cfg.COUNTS_PER_RADIAN, 0.01 * cfg.COUNTS_PER_RADIAN,
-              0.002 * cfg.COUNTS_PER_RADIAN)
+LEFT_GAINS = (0.15, 3, 0.2)
 RIGHT_GAINS = LEFT_GAINS
 HEADERS = ('time_ms', 'centroid_mm', 'total_weight',
            'left_setpoint_rad_per_s', 'right_setpoint_rad_per_s',
@@ -91,30 +91,29 @@ def validate_run(metadata, columns):
 
 
 def save_plot(filename, metadata, columns):
-    figure, axes = pyplot.subplots(3, 1, figsize=(10, 9), sharex=True)
+    time_ms, setpoint, velocity, voltage = columns
+    seconds = [time / 1000 for time in time_ms]
+    figure, axes = pyplot.subplots(2, 1, figsize=(9, 7), sharex=True)
     try:
-        seconds = [t / 1000 for t in columns[0]]
-        # NaN samples produce gaps and are not drawn as valid centroids.
-        axes[0].plot(seconds, columns[1], color='black', label='Measured centroid')
-        axes[0].axhline(0, color='gray', linestyle='--', label='Center reference')
-        axes[0].set_ylabel('Centroid [mm]\npositive left')
-        for column, label, style in ((5, 'Left measured', '-'), (6, 'Right measured', '-'),
-                                     (3, 'Left requested', '--'), (4, 'Right requested', '--')):
-            axes[1].plot(seconds, columns[column], style, label=label)
-        axes[1].set_ylabel('Wheel angular velocity [rad/s]')
-        axes[2].plot(seconds, columns[7], label='Left voltage')
-        axes[2].plot(seconds, columns[8], label='Right voltage')
-        axes[2].set_ylabel('Voltage command [V]')
-        axes[2].set_xlabel('MCU elapsed time [s]')
+        axes[0].plot(seconds, velocity, label='Measured velocity')
+        axes[0].plot(seconds, setpoint, '--', label='Setpoint')
+        axes[0].set_ylabel('Wheel angular velocity [rad/s]')
+        axes[1].plot(seconds, voltage, label='Voltage command')
+        axes[1].axhline(float(metadata['voltage_max_V']), color='black',
+                        linestyle='--', linewidth=0.8, label='Voltage limits')
+        axes[1].axhline(float(metadata['voltage_min_V']), color='black',
+                        linestyle='--', linewidth=0.8)
+        axes[1].set_ylabel('Voltage [V]')
+        axes[1].set_xlabel('MCU elapsed time [s]')
         for axis in axes:
             axis.legend(loc='best', fontsize=8)
             axis.grid(True, alpha=0.3)
-        figure.suptitle('{}; status={}\nBase={} rad/s, outer Kp={} (rad/s)/mm\n'
-                       'Left PI-FF={}, right PI-FF={}; inner/outer periods={}/{} ms'.format(
-                           MODE, metadata.get('status'), BASE_SPEED, OUTER_K_P,
-                           LEFT_GAINS, RIGHT_GAINS, metadata.get('motor_period_ms'),
-                           metadata.get('line_period_ms')), fontsize=10)
-        figure.tight_layout(rect=(0, 0, 1, 0.91))
+        gains = tuple(metadata.get(RECORD_MOTOR + '_' + key)
+                      for key in ('K_P', 'K_I', 'K_FF'))
+        figure.suptitle('{} motor; status={}; PI-FF={}; setpoint={} rad/s'.format(
+            RECORD_MOTOR.title(), metadata.get('status'), gains,
+            setpoint[0] if setpoint else BASE_SPEED), fontsize=10)
+        figure.tight_layout(rect=(0, 0, 1, 0.94))
         with open(filename, 'xb') as file:
             figure.savefig(file, format='png', dpi=200)
     finally:
@@ -124,6 +123,8 @@ def save_plot(filename, metadata, columns):
 def main():
     if MODE not in ('line', 'straight'):
         raise ValueError('MODE must be line or straight')
+    if RECORD_MOTOR not in ('left', 'right'):
+        raise ValueError("RECORD_MOTOR must be 'left' or 'right'")
     if not (0 < BASE_SPEED < cfg.Settings.wheel_speed_max
             and 0 <= OUTER_K_P < cfg.Settings.line_gain_max
             and 0 < DURATION_S <= cfg.Settings.line_max_duration_s):
@@ -133,8 +134,9 @@ def main():
     pc.FIRST_RESPONSE_TIMEOUT = DURATION_S + 20.0
     os.makedirs(pc.OUTPUT_DIRECTORY, exist_ok=True)
     timestamp = datetime.now().strftime('%Y-%m-%d_%H-%M-%S_%f')
-    name = os.path.join(pc.OUTPUT_DIRECTORY, '{}_{}_base{}_outer{}'.format(
-        timestamp, MODE, pc.filename_number_label(BASE_SPEED), pc.filename_number_label(OUTER_K_P)))
+    name = os.path.join(pc.OUTPUT_DIRECTORY, '{}_{}_{}_base{}_outer{}'.format(
+        timestamp, MODE, RECORD_MOTOR,
+        pc.filename_number_label(BASE_SPEED), pc.filename_number_label(OUTER_K_P)))
     try:
         print('Opening {} at {} baud'.format(SERIAL_PORT, pc.BAUDRATE))
         with Serial(SERIAL_PORT, baudrate=pc.BAUDRATE, timeout=pc.SERIAL_TIMEOUT) as ser:
@@ -143,9 +145,18 @@ def main():
                 request_run(ser)
                 metadata, description, headers, columns = pc.collect_dataset(ser, HEADERS, paired=True)
                 validate_run(metadata, columns)
-                pc.save_csv(name + '.csv', description, headers, columns)
-                save_plot(name + '.png', metadata, columns)
-                print('Saved {} samples; status={}: {}'.format(len(columns[0]), metadata.get('status'), name))
+
+                if RECORD_MOTOR == 'left':
+                    selected_indices = (0, 3, 5, 7)  # time, left setpoint, velocity, voltage
+                elif RECORD_MOTOR == 'right':
+                    selected_indices = (0, 4, 6, 8)  # time, right setpoint, velocity, voltage
+
+                selected_headers = tuple(headers[i] for i in selected_indices)
+                selected_columns = tuple(columns[i] for i in selected_indices)
+                pc.save_csv(name + '.csv', description, selected_headers, selected_columns)
+
+                save_plot(name + '.png', metadata, selected_columns)
+                print('Saved {} samples; status={}: {}'.format(len(selected_columns[0]), metadata.get('status'), name))
                 if metadata.get('reason'):
                     print('Run note: ' + metadata['reason'])
                 pc.terminate(ser, os.path.join(pc.OUTPUT_DIRECTORY, timestamp + '_task_profile.txt'))

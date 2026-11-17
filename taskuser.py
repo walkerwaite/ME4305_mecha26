@@ -2,7 +2,7 @@
 
 from pyb import USB_VCP, delay
 from math import isfinite
-from line_calibration import load_calibration, save_calibration
+from line_calibration import save_calibration
 import romi_config as cfg
 
 S0_INIT = 0
@@ -106,21 +106,13 @@ class TaskUser:
 
     def calibrate_startup(self, allow_motor_only=True):
         while True:
-            print("\nStartup calibration: c = capture, u = reuse saved file, e = exit")
+            print("\nStartup calibration: c = capture, e = exit")
             if allow_motor_only:
                 print("m = motor tests only (line following disabled)")
-            key = self.wait_key("cum" if allow_motor_only else "cu")
+            key = self.wait_key("cm" if allow_motor_only else "c")
             if key == "m":
                 return False
             try:
-                if key == "u":
-                    print("Reuse only if paper, height, lighting and emitter settings are unchanged.")
-                    print("y = confirm unchanged, c = capture again")
-                    if self.wait_key("yc") == "c":
-                        key = "c"
-                    else:
-                        calibration = load_calibration(
-                            cfg.CALIBRATION_FILE, cfg.CHANNELS, cfg.MIN_SPAN)
                 if key == "c":
                     orientation = cfg.CHANNEL_1_ON_LEFT
                     if orientation is None:

@@ -1,0 +1,98 @@
+# BEGIN TEST
+# preparation_min_ms: 300
+# voltage_max_V: 6
+# centroid_convention: positive left, zero centered; nan undefined
+# ui_priority: 0
+# feedforward_model: K_FF * wheel_setpoint
+# ui_period_ms: 0
+# rest_samples_required: 10
+# voltage_min_V: -6
+# log_period_ms: 100
+# base_rad_per_s: 2.0
+# motor_period_ms: 10
+# left_K_P: 0.15
+# adc_method: read_timed_multi
+# correction_limit_rad_per_s: 2.0
+# actual_duration_ms: 5015.358
+# wheel_max_rad_per_s: 20
+# calibration_file: line_calibration.json
+# right_K_I: 3.0
+# right_K_FF: 0.2
+# encoder_counts_per_revolution: 1440
+# expected_samples: 46
+# loop_type: straight
+# velocity_unit: rad/s
+# adc_timer: 6
+# outer_gain_rad_per_s_per_mm: 0.13
+# adc_hz: 5000
+# motor_priority: 2
+# left_K_I: 3.0
+# kp_kff_unit: V/(rad/s)
+# line_priority: 1
+# adc_pins: ['C5', 'C0', 'A6', 'C4', 'B1', 'C3', 'A0', 'A7', 'C2', 'C1', 'B0', 'A4', 'A1']
+# adc_samples_per_channel: 10
+# emitters: both_full_brightness
+# positions_mm: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+# adc_max_read_us: 0
+# right_K_P: 0.15
+# duration_s: 5.0
+# telemetry_timing: latest motor snapshots, not simultaneous ADC samples
+# wheel_min_rad_per_s: 0
+# rest_velocity_limit_rad_per_s: 0.22
+# min_span_ADC: 10.0
+# channels: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]
+# control_structure: outer P / inner PI-FF
+# line_stale_ms: 100
+# left_K_FF: 0.2
+# battery_voltage_V: 9.0
+# ki_unit: V/rad
+# line_period_ms: 20
+# status: complete
+# END HEADER
+time_ms,left_setpoint_rad_per_s,left_velocity_rad_per_s,left_voltage_V
+0.135,2,0,0
+114.172,2,0.92560944,1.0187292
+215.37,2,1.6106768,1.2218598
+326.088,2,1.1303946,1.4350972
+434.286,2,1.8422306,1.3880713
+535.369,2,2.0039144,1.3680581
+645.792,2,1.1248577,1.4819323
+755.164,2,2.460983,1.2177912
+867.787,2,1.98893392,1.248342
+974.385,2,1.86029552,1.2620555
+1075.297,2,2.0330458,1.2392244
+1194.916,2,1.1242781,1.4257372
+1315.369,2,2.016137,1.281542
+1427.314,2,2.2502954,1.2509197
+1534.33,2,2.3027882,1.2433673
+1664.63,2,2.27079,1.2187669
+1774.226,2,2.2844624,1.2194996
+1874.423,2,1.78532052,1.3062642
+1977.618,2,2.2590332,1.2527788
+2095.107,2,2.0286978,1.2718887
+2215.396,2,2.2619612,1.212835
+2335.087,2,2.02606,1.2328538
+2454.504,2,2.2433536,1.2103474
+2574.926,2,1.7989376,1.2923415
+2685.307,2,2.2826696,1.2410312
+2794.371,2,2.2986636,1.2513194
+2894.485,2,2.227549,1.260376
+3005.179,2,2.2410492,1.2421725
+3114.51,2,1.82757,1.3054659
+3226.977,2,2.2202948,1.2316166
+3334.855,2,1.6669812,1.3428793
+3474.649,2,2.2826696,1.238538
+3574.697,2,2.0801502,1.2537356
+3674.712,2,1.8026536,1.2931914
+3789.046,2,2.2602036,1.1910465
+3894.793,2,2.0675338,1.2127506
+3995.003,2,1.7954216,1.2392508
+4105.474,2,1.1298092,1.3478462
+4215.192,2,2.0477396,1.2138519
+4315.412,2,1.5975555,1.293405
+4416.144,2,2.2749338,1.1604558
+4534.871,2,1.81578168,1.2162063
+4654.906,2,2.2514564,1.1511947
+4775.342,2,2.0178148,1.2018906
+4888.485,2,2.2602036,1.1772458
+4995.144,2,2.0663588,1.1914301
