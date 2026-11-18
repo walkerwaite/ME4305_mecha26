@@ -7,6 +7,7 @@ K_FF is a velocity slope, not a static-friction/breakaway-voltage offset.
 from math import isfinite
 
 
+
 class ClosedLoop:
     def __init__(self, V_min=-3.5, V_max=3.5):
         self.V_min, self.V_max = float(V_min), float(V_max)
@@ -36,3 +37,6 @@ class ClosedLoop:
                 or (requested < self.V_min and candidate < old)):
             self.integral_voltage = candidate
         return min(self.V_max, max(self.V_min, base + self.integral_voltage))
+
+
+

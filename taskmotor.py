@@ -10,8 +10,9 @@ S3_TRACK = 3
 
 class TaskMotor:
     def __init__(self, encoder, motor, duty_cycle, data, flag, print_flag,
-                 gains, v_sp, loop, controller, settings, motor_name, line_run):
+                 gains, v_sp, loop, controller, observer,settings, motor_name, line_run):
         self.encoder, self.motor = encoder, motor
+        self.observer = observer
         self.duty_cycle, self.data = duty_cycle, data
         self.run_flag, self.print_flag = flag, print_flag
         self.gains, self.v_sp, self.loop_type = gains, v_sp, loop
@@ -82,6 +83,7 @@ class TaskMotor:
         self.preparation_start = ticks_us()
         self.rest_count = 0
         self.encoder.zero()
+        self.observer.reset() # reset observer state to initial condition
         self.state = S1_PREP
 
     def _voltage_for(self, velocity, dt):
@@ -164,8 +166,13 @@ class TaskMotor:
                     else:
                         self.encoder.update()
                         elapsed = ticks_diff(ticks_us(), self.time_trial_start) / 1000
-                        velocity = self.encoder.get_velocity()
+                        velocity = self.encoder.get_velocity() # 
+                        # last observer state gets velocity_k (v_k)
                         voltage = self._voltage_for(velocity, self.encoder.dt)
+
+                        # IMPLEMENTATION OF OBSERVER
+
+                        
                         self.motor.set_effort(100 * voltage / self.test_battery)
                         self.data.record(elapsed, self.encoder.get_position(),
                                          self.test_setpoint, velocity, voltage)
