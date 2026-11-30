@@ -1,6 +1,7 @@
 """One motor/encoder owner: finite OL/PI-FF tests and continuous wheel tracking."""
 from time import ticks_us, ticks_diff
-from math import isfinite
+from math import isfinite, pi
+from ulab import numpy as np
 
 S0_INIT = 0
 S1_PREP = 1
@@ -10,7 +11,7 @@ S3_TRACK = 3
 
 class TaskMotor:
     def __init__(self, encoder, motor, duty_cycle, data, flag, print_flag,
-                 gains, v_sp, loop, controller, observer,settings, motor_name, line_run):
+                 gains, v_sp, loop, controller, observer, settings, motor_name, line_run):
         self.encoder, self.motor = encoder, motor
         self.observer = observer
         self.duty_cycle, self.data = duty_cycle, data
@@ -30,17 +31,21 @@ class TaskMotor:
         self.test_mode = 'closed' if line_mode else self.loop_type.value
         s = self.settings
         self.test_battery = float(s.battery_voltage)
+
         if not isfinite(self.test_battery) or self.test_battery <= 0:
             raise ValueError('Battery reference must be positive')
         if max(abs(self.controller.V_min), abs(self.controller.V_max)) > self.test_battery:
             raise ValueError('Controller voltage limits exceed battery reference')
+
         self.test_samples = s.samples_after_initial + 1
         self.test_kp = self.test_ki = self.test_kff = 0.0
         self.test_setpoint, self.test_duty = 0.0, None
+
         if self.test_mode == 'closed':
             self.test_kp = float(self.gains.K_P.value)
             self.test_ki = float(self.gains.K_I.value)
             self.test_kff = float(self.gains.K_FF.value)
+            self.observer.reset(np.array([[0], [0], [0]]))
             self.test_setpoint = 0.0 if line_mode else float(self.v_sp.value)
             for value, bound in ((self.test_kp, s.kp_max),
                                  (self.test_ki, s.ki_max), (self.test_kff, s.kff_max)):
@@ -56,6 +61,7 @@ class TaskMotor:
                 raise ValueError('Invalid duty cycle')
         else:
             raise ValueError('Unknown control mode')
+
         if not line_mode:
             self.data.metadata = {
                 'motor': self.motor_name, 'loop_type': self.test_mode,
@@ -80,10 +86,11 @@ class TaskMotor:
                 'rest_velocity_limit_rad_per_s': s.rest_velocity_limit,
                 'rest_samples_required': s.rest_samples_required,
             }
+
         self.preparation_start = ticks_us()
         self.rest_count = 0
         self.encoder.zero()
-        self.observer.reset() # reset observer state to initial condition
+        self.observer.reset()
         self.state = S1_PREP
 
     def _voltage_for(self, velocity, dt):
@@ -95,13 +102,15 @@ class TaskMotor:
     def _start_response(self):
         self.encoder.zero()
         self.controller.reset()
+        self.observer.reset(np.array([[0], [0], [0]]))
         self.time_trial_start = ticks_us()
         self.motor.enable()
         if self.line_mode:
             self.line.ready[self.side] = True
             self.state = S3_TRACK
             return
-        voltage = self._voltage_for(0.0, 0.0)
+
+        voltage = self._voltage_for(self.observer.x_hat[0], 0.0)
         self.motor.set_effort(100 * voltage / self.test_battery)
         self.data.record(0, 0, self.test_setpoint, 0.0, voltage)
         self.data.status = 'running'
@@ -166,13 +175,13 @@ class TaskMotor:
                     else:
                         self.encoder.update()
                         elapsed = ticks_diff(ticks_us(), self.time_trial_start) / 1000
-                        velocity = self.encoder.get_velocity() # 
-                        # last observer state gets velocity_k (v_k)
+                        self.observer.y_hat = (self.encoder.get_position())*(2*pi/self.encoder.counts_per_revolution)
+                        velocity = self.encoder.get_velocity()
                         voltage = self._voltage_for(velocity, self.encoder.dt)
-
-                        # IMPLEMENTATION OF OBSERVER
-
-                        
+                        theta_k = self.encoder.get_position()
+                        w_k = np.array([[voltage], [theta_k]])
+                        self.x_hat = np.array([[velocity], [theta_k], [0]])
+                        self.x_hat = self.observer.update(w_k, self.x_hat)
                         self.motor.set_effort(100 * voltage / self.test_battery)
                         self.data.record(elapsed, self.encoder.get_position(),
                                          self.test_setpoint, velocity, voltage)
@@ -188,7 +197,7 @@ class TaskMotor:
                             raise RuntimeError('Stale wheel request')
                         self.encoder.update()
                         self.test_setpoint = self.line.target[self.side]
-                        velocity = self.encoder.get_velocity()
+                        velocity = self.observer.x_hat[0]
                         voltage = self._voltage_for(velocity, self.encoder.dt)
                         self.motor.set_effort(100 * voltage / self.test_battery)
                         self.line.velocity[self.side] = velocity
@@ -199,7 +208,6 @@ class TaskMotor:
                 if self.line_mode:
                     self._finish('failed', str(error))
                 else:
-                    # A finite test fault must stop the entire application, too.
                     self.motor.disable()
                     raise
             yield self.state

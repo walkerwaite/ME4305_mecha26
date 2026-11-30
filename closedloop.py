@@ -1,11 +1,11 @@
 """PI velocity feedback plus linear velocity feedforward, in volts.
 
-u = K_P * (v_sp - vel) + integral_voltage + K_FF * v_sp.
+u = K_P * (v_sp - vel) + K_I * integral_error + K_FF * v_sp.
 K_P and K_FF: V/(rad/s); K_I: V/rad; dt: seconds.
+integral_error: rad.
 K_FF is a velocity slope, not a static-friction/breakaway-voltage offset.
 """
 from math import isfinite
-
 
 
 class ClosedLoop:
@@ -17,7 +17,8 @@ class ClosedLoop:
         self.reset()
 
     def reset(self):
-        self.integral_voltage = 0.0
+        # integral error = I_k
+        self.integral_error = 0.0
 
     def run(self, vel, K_P, v_sp, K_I=0.0, K_FF=0.0, dt=0.0):
         if not all(isfinite(x) for x in (vel, K_P, v_sp, K_I, K_FF, dt)):
@@ -26,17 +27,17 @@ class ClosedLoop:
             raise ValueError("Gains and dt must be nonnegative")
         error = v_sp - vel
         if K_I == 0:
-            self.integral_voltage = 0.0
-        base = K_P * error + K_FF * v_sp
-        old = self.integral_voltage
-        candidate = min(self.V_max, max(self.V_min, old + K_I * error * dt))
-        requested = base + candidate
-        # Conditional integration: reject increments that push farther into
-        # saturation; allow increments that unwind the existing integral.
-        if not ((requested > self.V_max and candidate > old)
-                or (requested < self.V_min and candidate < old)):
-            self.integral_voltage = candidate
-        return min(self.V_max, max(self.V_min, base + self.integral_voltage))
+            self.integral_error = 0.0 # I_k = 0 if no integral gain
+
+        u_req_k = (K_P * error + K_FF * v_sp + K_I * self.integral_error)
+        u_k = min(self.V_max, max(self.V_min, u_req_k))
+        r_k = u_req_k - u_k
+
+        gamma_k = 1.0 if r_k * error <= 0 else 0.0
+
+        self.integral_error = self.integral_error + gamma_k * error * dt
+
+        return u_k
 
 
 
