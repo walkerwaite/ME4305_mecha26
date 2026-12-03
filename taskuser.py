@@ -1,10 +1,8 @@
 """USB VCP owner: cooperative menus, numeric entry, and response transfer."""
 
-import gc
-
 from pyb import USB_VCP, delay
 from math import isfinite
-from line_calibration import load_calibration, save_calibration
+from line_calibration import save_calibration
 import romi_config as cfg
 
 S0_INIT = 0
@@ -15,15 +13,14 @@ S4_DIGIT = 4
 S5_PARAM = 5
 S6_LINE = 6
 
-OPEN_HEADER = "time_ms,position_counts,velocity_counts_per_s"
+OPEN_HEADER = "time_ms,position_counts,velocity_rad_per_s"
 
 CLOSED_HEADER = (
-    "time_ms,position_counts,setpoint_counts_per_s,"
-    "velocity_counts_per_s,voltage_command_V")
+    "time_ms,position_counts,setpoint_rad_per_s,"
+    "velocity_rad_per_s,voltage_command_V,estimated_velocity_rad_per_s")
 
-LINE_HEADER = ("time_ms,centroid_mm,total_weight,left_setpoint_counts_per_s,"
-               "right_setpoint_counts_per_s,left_velocity_counts_per_s,"
-               "right_velocity_counts_per_s,left_voltage_V,right_voltage_V")
+LINE_HEADER = ("time_ms,position_rad,setpoint_rad_per_s,"
+               "velocity_rad_per_s,voltage_command_V,estimated_velocity_rad_per_s")
 
 
 class TaskUser:
@@ -35,9 +32,6 @@ class TaskUser:
         self.left_print, self.right_print = left_print, right_print
         self.exit_flag, self.duty_cycle = exit_flag, duty_cycle
         self.gain_banks = gain_banks
-
-        self.motion_input_checks = 0 # Checks for ui issue
-        
         self.gain_target = "both"
         self.V_sp, self.loop_type = V_sp, loop
         self.line, self.line_data, self.line_print = line_run, line_data, line_print
@@ -64,33 +58,32 @@ class TaskUser:
         self.menu_lines = self._menu(
             "ME 4305 Romi Tuning Interface Help Menu", (
                 ("h/H", "Print help menu"),
-                ("d/D", "Enter duty cycle for the next OPEN-loop test"),
-                ("l/L", "Run OPEN-loop response on left motor"),
-                ("r/R", "Run OPEN-loop response on right motor"),
-                ("k/K", "Configure CLOSED-loop PI-FF control"),
+                
+                
+                
+                ("k/K", "Configure CLOSED-loop control"),
                 ("n/N", "Configure line following"),
                 ("s/S", "Stop motion; remain in program"),
                 ("e/E", "Exit program safely")))
         self.gain_menu_lines = self._menu(
             "ME 4305 Romi Tuning Interface Gain Menu", (
-                ("h/H", "Return to the OPEN-loop help menu"),
+                ("h/H", "Return to the help menu"),
                 ("a/A", "Apply subsequent gains to BOTH wheels (default)"),
                 ("1", "Apply subsequent gains to LEFT wheel"),
                 ("2", "Apply subsequent gains to RIGHT wheel"),
-                ("p/P", "Enter proportional gain K_P [V/(counts/s)]"),
-                ("i/I", "Enter integral gain K_I [V/count]"),
-                ("f/F", "Enter feedforward gain K_FF [V/(counts/s)]"),
-                ("v/V", "Enter signed velocity setpoint [counts/s]"),
-                ("l/L", "Run CLOSED-loop PI-FF response on left motor"),
-                ("r/R", "Run CLOSED-loop PI-FF response on right motor"),
-                ("b/B", "Run BOTH wheels at entered velocity; outer loop disabled"),
+                ("p/P", "Enter proportional gain K_P [V/(rad/s)]"),
+                ("i/I", "Enter integral gain K_I [V/rad]"),
+                ("f/F", "Enter feedforward gain K_FF [V/(rad/s)]"),
+                ("v/V", "Enter signed velocity setpoint [rad/s]"),
+                ("l/L", "Run BOTH wheels; record LEFT motor"),
+                ("r/R", "Run BOTH wheels; record RIGHT motor"),
                 ("t/T", "Enter duration for BOTH-wheel tests [s]"),
                 ("s/S", "Stop motion; remain in program"),
                 ("e/E", "Exit program safely")))
 
         self.line_menu_lines = self._menu("ME 4305 Line Following Menu", (
-            ("b/B", "Enter base wheel velocity [counts/s]"),
-            ("p/P", "Enter outer P gain [(counts/s)/mm]"),
+            ("b/B", "Enter base wheel velocity [rad/s]"),
+            ("p/P", "Enter outer P gain [(rad/s)/mm]"),
             ("t/T", "Enter finite run duration [s]"),
             ("g/G", "Start line following and collect data"),
             ("s/S", "Stop motion and transfer acquired data"),
@@ -111,21 +104,13 @@ class TaskUser:
 
     def calibrate_startup(self, allow_motor_only=True):
         while True:
-            print("\nStartup calibration: c = capture, u = reuse saved file, e = exit")
+            print("\nStartup calibration: c = capture, e = exit")
             if allow_motor_only:
                 print("m = motor tests only (line following disabled)")
-            key = self.wait_key("cum" if allow_motor_only else "cu")
+            key = self.wait_key("cm" if allow_motor_only else "c")
             if key == "m":
                 return False
             try:
-                if key == "u":
-                    print("Reuse only if paper, height, lighting and emitter settings are unchanged.")
-                    print("y = confirm unchanged, c = capture again")
-                    if self.wait_key("yc") == "c":
-                        key = "c"
-                    else:
-                        calibration = load_calibration(
-                            cfg.CALIBRATION_FILE, cfg.CHANNELS, cfg.MIN_SPAN)
                 if key == "c":
                     orientation = cfg.CHANNEL_1_ON_LEFT
                     if orientation is None:
@@ -187,6 +172,7 @@ class TaskUser:
 
     def print_startup_menu(self):
         # main calls this before creating periodic tasks.
+        print("Lab stage: " + self.settings.lab_stage)
         print()
         for line in self.menu_lines:
             print(line)
@@ -287,6 +273,9 @@ class TaskUser:
                              "K_FF": self.settings.kff_max}[self.input_target]
                     if not 0 <= value < bound:
                         raise ValueError("Gain must be nonnegative and below {}".format(bound))
+                    if (self.input_target == "K_FF" and self.settings.controller_kind == "discrete_pi"
+                            and value != 0):
+                        raise ValueError("Step 6 requires Kff = 0")
                     banks = (self.gain_banks.values() if self.gain_target == "both"
                              else (self.gain_banks[self.gain_target],))
                     for bank in banks:
@@ -334,26 +323,16 @@ class TaskUser:
         lines.append("# END HEADER")
         return tuple(lines)
 
-
     def _finish_output(self, marker):
-        was_paired = self.paired_output
-
         self.print.print_flag = False
         self.data = self.flag = self.print = None
         self.header_lines = ()
         self.row_index = 0
-
+        # Be ready BEFORE emitting the marker: the PC can send k immediately.
         self.state = S1_INPUT
         self.paired_output = False
-
         print(marker)
         self.print_prompt()
-
-        # Release line-following data after transmission.
-        if was_paired:
-            self.line_data.release()
-            gc.collect()
-
 
     def report_shutdown(self, reason="exit", message=""):
         # main calls this only after disabling both motors.
@@ -370,7 +349,7 @@ class TaskUser:
             print("\nTest failed: {}".format(message))
         print("\nExiting Program")
 
-    def _start_pair(self, mode):
+    def _start_pair(self, mode, record_motor="left"):
         if not self._can_start():
             return
         if any(bank.K_P.value == 0 and bank.K_I.value == 0
@@ -382,11 +361,12 @@ class TaskUser:
             self.print_prompt()
             return
         if mode == "straight":
-            if self.V_sp.value is None or not 0 < self.V_sp.value <= self.settings.wheel_speed_max:
+            if self.V_sp.value is None or not 0 < self.V_sp.value < self.settings.wheel_speed_max:
                 print("Enter a positive velocity inside the configured wheel range")
                 return
             self.line.straight_speed = self.V_sp.value
         self.line.stop = False
+        self.line.record_motor = record_motor
         self.line.request = mode
         self.data, self.flag, self.print = self.line_data, None, self.line_print
         self.paired_output = True
@@ -410,12 +390,7 @@ class TaskUser:
 
     def run(self):
         while True:
-            # Check if UI runs while line task happens
-            if self.line.running:
-                self.motion_input_checks += 1
-
             incoming = self.read_command()
-
             if incoming == "e" or self.exit_flag.exit_flag:
                 # Yield immediately; main stops motors before printing status.
                 self.exit_flag.exit_flag = True
@@ -441,7 +416,7 @@ class TaskUser:
                     self.state = S0_INIT
                 elif command == "d":
                     self.loop_type.value = "open"
-                    self.digit_entry("duty_cycle", "Enter duty cycle [%]: ")
+                    print("Individual open-loop tests are disabled in this memory-reduced build.")
                 elif command == "n":
                     self.line_menu_index = 0
                     self.line_menu_waiting = False
@@ -452,7 +427,7 @@ class TaskUser:
                     self.gain_menu_index = 0
                     self.state = S5_PARAM
                 elif command in ("l", "r") and self.loop_type.value == "open":
-                    self._select_motor(command)
+                    print("Use k, then l/r for paired closed-loop tests.")
 
             elif self.state == S2_WAIT:
                 # Ignore other commands; print-ready takes priority over finished.
@@ -481,10 +456,10 @@ class TaskUser:
                     if self.paired_output:
                         print(",".join(str(column[index]) for column in self.data.columns))
                     elif self.data.metadata["loop_type"] == "closed":
-                        print("{},{},{},{},{}".format(
+                        print("{},{},{},{},{},{}".format(
                             self.data.time[index], self.data.pos[index],
                             self.data.setpoint[index], self.data.vel[index],
-                            self.data.voltage[index]))
+                            self.data.voltage[index], self.data.estimated[index]))
                     else:
                         print("{},{},{}".format(
                             self.data.time[index], self.data.pos[index],
@@ -525,18 +500,16 @@ class TaskUser:
                         self.digit_entry("K_FF", "Enter feedforward gain Kff: ")
                     elif command == "t":
                         self.digit_entry("duration", "Enter run duration [s]: ")
-                    elif command == "b":
-                        self._start_pair("straight")
                     elif command == "p":
                         self.digit_entry("K_P", "Enter proportional gain Kp: ")
                     elif command == "v":
-                        self.digit_entry("V_sp", "Enter setpoint velocity [counts/s]: ")
+                        self.digit_entry("V_sp", "Enter setpoint velocity [rad/s]: ")
                     elif command == "h":
                         self.loop_type.value = "open"
                         self.menu_index = 0
                         self.state = S0_INIT
                     elif command in ("l", "r"):
-                        self._select_motor(command)
+                        self._start_pair("straight", "left" if command == "l" else "right")
 
             elif self.state == S6_LINE:
                 if not self.line_menu_waiting:
@@ -553,9 +526,9 @@ class TaskUser:
                 else:
                     command = self._next_command(incoming)
                     if command == "b":
-                        self.digit_entry("base", "Enter base velocity [counts/s]: ")
+                        self.digit_entry("base", "Enter base velocity [rad/s]: ")
                     elif command == "p":
-                        self.digit_entry("outer_gain", "Enter outer gain [(counts/s)/mm]: ")
+                        self.digit_entry("outer_gain", "Enter outer gain [(rad/s)/mm]: ")
                     elif command == "t":
                         self.digit_entry("duration", "Enter run duration [s]: ")
                     elif command == "g":
