@@ -41,6 +41,7 @@ class Observer:
         if abs(sample_period_s - SAMPLE_PERIOD_S) > 1e-9:
             raise ValueError('Observer matrices require Ts = 0.020 s; redesign for a new period')
         self.A, self.B, self.C, self.D = Ao, Bo, Co, Do
+        self._coeff = tuple(float(self.A[i, j]) for i in range(3) for j in range(3)) + tuple(float(self.B[i, j]) for i in range(3) for j in range(2))
         self.x_hat = np.zeros((3, 1))
         self.w = np.zeros((2, 1))
         self.reset()
@@ -66,16 +67,15 @@ class Observer:
         if not (isfinite(voltage) and isfinite(theta)):
             raise ValueError('Nonfinite observer input')
         self.w[0, 0], self.w[1, 0] = voltage, theta
-        # Evaluate all rows using the OLD state before overwriting ANY component.
-        # Algebraically Ao @ x_hat + Bo @ w. Expanded to avoid temporary ndarrays
-        # on each 20 ms iteration; ulab arrays still store coefficients and state.
+        # Evaluate all rows using the OLD state. Cached scalar coefficients
+        # preserve the 20 ms matrices without repeated 2-D ulab indexing.
         x0 = float(self.x_hat[0, 0])
         x1 = float(self.x_hat[1, 0])
         x2 = float(self.x_hat[2, 0])
-        A, B = self.A, self.B
-        n0 = A[0, 0]*x0 + A[0, 1]*x1 + A[0, 2]*x2 + B[0, 0]*voltage + B[0, 1]*theta
-        n1 = A[1, 0]*x0 + A[1, 1]*x1 + A[1, 2]*x2 + B[1, 0]*voltage + B[1, 1]*theta
-        n2 = A[2, 0]*x0 + A[2, 1]*x1 + A[2, 2]*x2 + B[2, 0]*voltage + B[2, 1]*theta
+        c = self._coeff
+        n0 = c[0]*x0 + c[1]*x1 + c[2]*x2 + c[9]*voltage + c[10]*theta
+        n1 = c[3]*x0 + c[4]*x1 + c[5]*x2 + c[11]*voltage + c[12]*theta
+        n2 = c[6]*x0 + c[7]*x1 + c[8]*x2 + c[13]*voltage + c[14]*theta
         if not (isfinite(n0) and isfinite(n1) and isfinite(n2)):
             raise ValueError('Observer state became nonfinite')
         self.x_hat[0, 0], self.x_hat[1, 0], self.x_hat[2, 0] = n0, n1, n2

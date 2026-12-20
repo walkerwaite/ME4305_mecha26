@@ -31,6 +31,7 @@ class LineSensor:
             self.weights = np.zeros(13, dtype=np.float)
             self.white = np.zeros(13, dtype=np.float)
             self.span = np.zeros(13, dtype=np.float)
+            self.inv_span = np.zeros(13, dtype=np.float)
             self.positions = np.zeros(13, dtype=np.float)
             self.last_read_us = self.max_read_us = 0
             self.total_weight = 0.0
@@ -54,6 +55,7 @@ class LineSensor:
         self.channel_1_on_left = channel_1_on_left
         for i in range(13):
             self.positions[i] = (24 - 4 * i) * (1 if channel_1_on_left else -1)
+        self._positions = tuple(float(self.positions[i]) for i in range(13))
 
     def read_raw(self):
         start = ticks_us()
@@ -77,8 +79,15 @@ class LineSensor:
 
     def apply_calibration(self, calibration):
         validate_calibration(calibration, cfg.CHANNELS, cfg.MIN_SPAN)
-        if calibration.get("acquisition") != self.acquisition():
+        
+        saved = calibration.get("acquisition")
+        current = self.acquisition()
+
+        if saved != current:
+            print("Saved calibration acquisition:", saved)
+            print("Current sensor acquisition:", current)
             raise ValueError("Acquisition settings changed: recalibrate")
+        
         orientation = calibration.get("channel_1_on_left")
         if (cfg.CHANNEL_1_ON_LEFT is not None
                 and orientation != cfg.CHANNEL_1_ON_LEFT):
@@ -87,6 +96,10 @@ class LineSensor:
         for i in range(13):
             self.white[i] = calibration["white"][i]
             self.span[i] = calibration["black"][i] - calibration["white"][i]
+            self.inv_span[i] = 1.0 / self.span[i]
+        # Cache calibration as scalar tuples to avoid repeated ulab indexing.
+        self._white = tuple(float(self.white[i]) for i in range(13))
+        self._inv_span = tuple(float(self.inv_span[i]) for i in range(13))
         self.calibrated = True
 
     def read(self, calculate_centroid=True, refresh=True):
@@ -102,7 +115,7 @@ class LineSensor:
             total = 0.0
 
             for i in range(13):
-                weight = min(1.0, max(0.0, (float(self.raw[i]) - self.white[i]) / self.span[i]))
+                weight = min(1.0, max(0.0, (float(self.raw[i]) - self._white[i]) * self._inv_span[i]))
                 self.weights[i] = weight
                 total += weight
 
@@ -116,6 +129,44 @@ class LineSensor:
             moment += float(self.weights[i] * self.positions[i])
         
         return moment / self.total_weight
+
+    def read_features(self, white_max, line_min, bar_min, bar_channels):
+        """One acquisition, then one fused weight/classification/centroid pass.
+
+        Return (white_count, black_count, detected, centroid). Centroid is
+        only returned for an ordinary line, matching the route classifier.
+        Existing read()/read_raw() interfaces remain available for lab tools.
+        """
+        if not self.calibrated:
+            raise ValueError("Line sensor is not calibrated")
+        self.read_raw()
+        raw, weights = self.raw, self.weights
+        white, inv_span, positions = self._white, self._inv_span, self._positions
+        total = moment = 0.0
+        white_count = black_count = 0
+        detected = False
+        for i in range(13):
+            weight = (float(raw[i]) - white[i]) * inv_span[i]
+            if weight < 0.0:
+                weight = 0.0
+            elif weight > 1.0:
+                weight = 1.0
+            weights[i] = weight
+            # Use stored precision, as in the original classification loop.
+            weight = float(weights[i])
+            total += weight
+            moment += weight * positions[i]
+            if weight <= white_max:
+                white_count += 1
+            if weight >= bar_min:
+                black_count += 1
+            if weight >= line_min:
+                detected = True
+        self.total_weight = total
+        centroid = None
+        if white_count != 13 and black_count < bar_channels and detected and total > 0:
+            centroid = moment / total
+        return white_count, black_count, detected, centroid
 
     def close(self):
         for control in self.controls:

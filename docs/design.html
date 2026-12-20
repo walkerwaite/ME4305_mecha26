@@ -1,0 +1,68 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Theory and Implementation | ME 4305</title><link rel="canonical" href="https://walkerwaite.github.io/ME4305_mecha26/design.html"><link rel="stylesheet" href="assets/site.css"></head><body><a class="skip" href="#content">Skip to content</a><header><div><strong><a href="index.html">ME 4305: Romi Term Project</a></strong><nav aria-label="Main navigation"><a href="index.html">Overview</a><a href="design.html" aria-current="page">Technical design</a><a href="results.html">Results</a><a href="https://github.com/walkerwaite/ME4305_mecha26">GitHub ↗</a></nav></div></header><main id="content"><div class="kicker">Cal Poly · Mechatronics II · Fall 2026</div><h1>Theory and Implementation</h1>
+<section><h2>Task-level design</h2>
+<p>We split navigation and wheel control into four cooperative tasks on the Nucleo. The maneuver task decides where the chassis should go. Each motor task owns one encoder and driver. The user task listens for USB commands. A shared run object carries wheel-speed requests in one direction and timestamped wheel measurements in the other.</p>
+<figure class="memo-figure"><a data-figure aria-haspopup="dialog" href="assets/task-diagram.png"><img src="assets/task-diagram.png" alt="Task diagram from the memo showing the maneuver task exchanging requests and feedback with the left and right motor tasks and the user interface."></a><figcaption>Figure 2 from our Term Project 0x01 memo. The diagram shows our proposed signals and periods. In the final firmware, the motor tasks run every 20 ms and the maneuver task every 40 ms. Open the diagram to inspect the signal labels.</figcaption></figure>
+<p>When Romi drifts right of the line, the infrared array sees the line to the left of center. To estimate the line center in millimeters, we weigh each channel’s position by its calibrated darkness. A proportional-integral controller uses that error to subtract speed from the left wheel request and add speed to the right. The chassis turns left toward the line. Limiting the correction and its integral term keeps a large error in one corner from dominating the next steering decision.</p>
+<p>Each motor task compares its requested speed with the wheel speed estimated by its observer. A discrete PI controller converts the difference to a voltage command, limited to ±6 V. The driver applies the corresponding PWM duty cycle, and the observer updates its estimate using the applied command and the new encoder position. The next section breaks down how the maneuver task coordinates these wheel controllers throughout the course.</p></section>
+<section><h2>The maneuver task</h2>
+<p>Line following is the default state. A route-leg counter tells Romi which cue to look for next. For example, the transverse black bar after the garage starts the cup maneuver. Capturing the line again after the cup returns Romi to the same steering controller, this time on the leg that leads to the loop.</p>
+<figure class="memo-figure"><a data-figure aria-haspopup="dialog" href="assets/maneuver-fsm.png"><img src="assets/maneuver-fsm.png" alt="State diagram from the memo showing line following, lane change, garage entry and exit, cup maneuver, loop departure and reverse finish."></a><figcaption>Figure 5 from our memo. Each return to line following advances the route leg. State 7, labeled REVERSE_CIRCLE in the plan, is REVERSE_FINISH in the final firmware. On completion or abort, the supervisor disables the drives and waits for a new start.</figcaption></figure>
+<p>Each maneuver has its own internal phases. Leaving the line for the cup, for example, requires an advance, a turn, a push and a return to the line. Between line readings, Romi estimates travel from the average wheel angle multiplied by wheel radius. For a turn, the heading error sets a desired yaw rate. The difference between that rate and the measured IMU yaw rate determines how far to separate the two wheel-speed requests.</p>
+<p>On the loop, the same heading can occur near both entry and exit. Romi keeps a running total of signed heading changes and checks it against encoder travel and the departure heading. These conditions distinguish its exit from an earlier crossing.</p></section>
+<section><h2 id="task-timing-and-contact-handling">Task timing and contact handling</h2>
+<table>
+<thead>
+<tr class="header">
+<th>Owner</th>
+<th>Nominal timing</th>
+<th>Responsibility</th>
+</tr>
+</thead>
+<tbody>
+<tr class="odd">
+<td>Left and right motor tasks</td>
+<td>20 ms each, priority 2</td>
+<td>Sample encoder position, update wheel drive and publish timestamped
+feedback.</td>
+</tr>
+<tr class="even">
+<td>Maneuver task</td>
+<td>40 ms, priority 1</td>
+<td>Read navigation sensors, classify the track and publish left/right
+requests.</td>
+</tr>
+<tr class="odd">
+<td>USB user task</td>
+<td>Lowest priority, period 0</td>
+<td>Service operator commands between higher-priority updates.</td>
+</tr>
+<tr class="even">
+<td>Bumper interrupt</td>
+<td>On contact</td>
+<td>Apply the policy for the current maneuver. During garage entry,
+lower both driver sleep pins and latch contact for the maneuver
+task.</td>
+</tr>
+</tbody>
+</table>
+<p>The maneuver task checks for stale feedback, and each active wheel
+task checks the age of its request. During garage exit the controller
+waits for the wheels to settle, backs away and requires bumper release
+before turning. This lets physical contact define a repeatable wall
+reference.</p>
+</section>
+<section><h2>Execution example: transition to reverse finish</h2>
+<p>When Romi captures the slalom line after leaving the loop, it enters leg 4 and stores its current encoder-based center travel as the leg origin. On each update, it subtracts that origin from its current travel. A finish gap near CP#7 becomes eligible after 1.50 m on this leg.</p>
+<pre><code>elif leg == 4:
+    event = distance &gt;= s.finish_gap_min_travel_m and self.pattern in (WHITE, UNKNOWN)</code></pre>
+<p>WHITE means all 13 channels meet the white-floor threshold. UNKNOWN means the array found neither an ordinary line nor a broad black bar, yet the channels did not all qualify as white. Both can occur at the same physical gap. In one development run, Romi had traveled 1.854 m when it stopped on an UNKNOWN reading. The original comparison tested a single reading for equality with a pair of values. The membership check above lets either reading satisfy the finish condition.</p>
+<p>The distance and sensor conditions must hold together for 20 ms. Switching between WHITE and UNKNOWN keeps the timer running. Once confirmed, the maneuver task uses the last valid line heading as its reference:</p>
+<pre><code>self.heading_target = self.leg_heading+s.finish_turn_rad
+self._enter(REVERSE_FINISH, now)</code></pre>
+<p>The configured offset turns Romi 0.85 rad clockwise. After the turn settles, Romi reverses 0.36 m using encoder travel measured from the end of the turn, then disables the drives at the finish.</p></section></main><footer><div><span>William Waite &amp; Estelle Engelskirchen · Cal Poly Department of Mechanical Engineering</span></div></footer>
+<dialog class="figure-viewer" aria-label="Full-screen figure">
+  <button type="button" autofocus>Close figure</button>
+  <img alt="">
+</dialog>
+<script src="assets/figure-viewer.js" defer></script>
+</body></html>

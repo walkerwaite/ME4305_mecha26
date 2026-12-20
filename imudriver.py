@@ -108,10 +108,9 @@ class BNO055:
         self.axis_map = axis_map
         self.axis_sign = axis_sign
         self.mount_id = mount_id
+        # Reuse one calibration buffer and a fixed four-byte view for gyro + heading.
         self._buf = bytearray(self.CALIBRATION_BYTES)
-
-        # Create a reusable 22-byte buffer for reading/writing calibration data
-        self._buf = bytearray(self.CALIBRATION_BYTES)  # constant 22-byte buffer for calibration data
+        self._heading_yaw_buf = memoryview(self._buf)[:4]
 
         # Optional RST line: HIGH is normal operation, LOW holds sensor reset.
         if reset_pin is not None:
@@ -216,6 +215,14 @@ class BNO055:
 
         # Convert to radians per second and apply sign before returning the yaw rate value.
         return self.gyro_sign * z * self.DEG_TO_RAD / 16.0
+
+    def get_heading_yaw(self):
+        """Read consecutive gyro Z and Euler heading registers in one transaction."""
+        self._i2c.mem_read(self._heading_yaw_buf, self.address,
+                           self.reg.GYR_Z[0], timeout=5)
+        z, head = unpack_from(b"<hh", self._heading_yaw_buf)
+        scale = self.DEG_TO_RAD / 16.0
+        return self.heading_sign * head * scale, self.gyro_sign * z * scale
 
     def calibration_status(self):
         # Return (system, gyro, accel, mag) statuses, each 0 to 3.
